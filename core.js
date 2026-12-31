@@ -105,7 +105,7 @@ function merge(old, add) {
     const near = x => x.amount === t.amount && Math.abs(day(x.date) - day(t.date)) <= 1;
     if (t.src === 'bank') {
       const i = list.findIndex(x => x.src !== 'bank' && near(x));
-      if (i >= 0) { const x = list[i]; list[i] = { ...t, cat: x.locked || ['기타','송금'].includes(t.cat) ? x.cat : t.cat, locked: x.locked, split: x.split, memo: x.who, aka: x.id }; ids.add(t.id); matched++; continue; }
+      if (i >= 0) { const x = list[i]; list[i] = { ...t, cat: x.locked || ['기타','송금','카카오페이','쿠팡'].includes(t.cat) ? x.cat : t.cat, locked: x.locked, split: x.split, memo: x.who, aka: x.id }; ids.add(t.id); matched++; continue; }
     } else if (t.src === 'sms' && list.some(x => x.src === 'bank' && near(x))) { matched++; continue; }
     list.push(t); ids.add(t.id); added++;
   }

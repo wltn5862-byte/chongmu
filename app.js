@@ -27,7 +27,7 @@ async function copy(text) {
 /* ---------- 공통 조각 ---------- */
 const row = t => {
   const mine = C.myAmount(t);
-  return `<button class="row" data-act="edit" data-id="${esc(t.id)}"><span class="ic">${C.catOf(t.cat)[2]}</span><span class="g"><b>${esc(t.who)}</b><small>${esc(t.cat)} · ${t.date.slice(5).replace('-', '.')}${t.split ? ' · 정산, 내 몫 ' + won(mine) : ''}</small></span><b class="${t.amount > 0 ? 'plus' : ''}">${t.amount > 0 ? '+' : '-'}${won(Math.abs(t.amount))}</b></button>`;
+  return `<button class="row" data-act="edit" data-id="${esc(t.id)}"><span class="ic">${C.catOf(t.cat)[2]}</span><span class="g"><b>${esc(t.who)}${t.memo && t.memo !== '직접 입력' && t.memo !== t.who ? ' · ' + esc(t.memo) : ''}</b><small>${esc(t.cat)} · ${t.date.slice(5).replace('-', '.')}${t.split ? ' · 정산, 내 몫 ' + won(mine) : ''}</small></span><b class="${t.amount > 0 ? 'plus' : ''}">${t.amount > 0 ? '+' : '-'}${won(Math.abs(t.amount))}</b></button>`;
 };
 const bar = (name, val, ratio, over) => `<div class="br"><span>${esc(name)}</span><i><u class="${over ? 'over' : ''}" style="width:${Math.max(0, Math.min(100, ratio * 100))}%"></u></i><b>${val}</b></div>`;
 function budgetInfo(m) {
