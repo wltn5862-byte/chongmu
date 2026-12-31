@@ -51,7 +51,7 @@ const views = {
     const c = L.cycle(today(), S.settings.payday), list = L.fixedIn(S.fixed, c, S.settings.payday), done = S.checked[c.start] || [];
     const left = list.filter(f => !done.includes(f.id));
     return `<h2>고정비 체크</h2><small>${md(c.start)} ~ ${md(c.end)} · 나간 것을 눌러 표시하세요</small><h1>${won(left.reduce((a, f) => a + f.amount, 0))}</h1><small>아직 확인 안 한 금액 (${left.length}건)</small>` +
-      (list.map(f => `<div class="row ${done.includes(f.id) ? 'done' : ''}"><button class="ic" data-act="check" data-id="${f.id}" aria-label="${esc(f.name)} 확인">${done.includes(f.id) ? '✓' : '○'}</button><button class="g" data-act="fixedEdit" data-id="${f.id}" style="text-align:left"><b>${esc(f.name)}</b><small>${md(f.date)}${f.every ? ` · ${f.every}개월마다` : ''}</small></button><b>${won(f.amount)}</b></div>`).join('') || '<p class="empty">설정에서 내 설정 파일을 불러오거나<br>아래 버튼으로 추가하세요.</p>') +
+      (list.map(f => `<div class="row ${done.includes(f.id) ? 'done' : ''}"><button class="ic" data-act="check" data-id="${f.id}" aria-label="${esc(f.name)} 확인">${done.includes(f.id) ? '✓' : '○'}</button><button class="g" data-act="fixedEdit" data-id="${f.id}" style="text-align:left"><b>${esc(f.name)}</b><small class="${!done.includes(f.id) && f.date < today() ? 'over' : ''}">${md(f.date)}${f.every ? ` · ${f.every}개월마다` : ''}${done.includes(f.id) ? ' · 확인함' : f.date < today() ? ' · 날짜 지남, 통장 확인' : f.date === today() ? ' · 오늘' : ''}</small></button><b>${won(f.amount)}</b></div>`).join('') || '<p class="empty">설정에서 내 설정 파일을 불러오거나<br>아래 버튼으로 추가하세요.</p>') +
       '<button class="btn alt" data-act="fixedNew">＋ 고정비 추가</button>';
   },
   split() {
