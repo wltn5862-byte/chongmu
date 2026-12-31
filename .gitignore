@@ -1,0 +1,6 @@
+# 개인 데이터는 올리지 않는다
+*.xls
+*.xlsx
+*설정*.json
+setup*.json
+*백업*.json

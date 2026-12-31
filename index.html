@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="ko"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="가계부">
+<meta name="theme-color" content="#ffffff">
+<title>가계부</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png"><link rel="stylesheet" href="style.css">
+</head><body>
+<div id="app">
+  <main id="view"></main>
+  <div id="bar"><form id="quick"><input id="text" autocomplete="off" placeholder="점심 9000" aria-label="한 줄 입력" enterkeyhint="done"><button>적기</button></form><button id="plus" aria-label="키패드로 입력">＋</button></div>
+  <nav><button data-tab="home">내역</button><button data-tab="fixed">고정비</button><button data-tab="split">정산</button><button data-tab="goal">목표</button><button data-tab="set">설정</button></nav>
+</div>
+<div id="toast" role="status"></div><dialog id="sheet"></dialog>
+<script src="logic.js"></script><script src="app.js"></script>
+</body></html>

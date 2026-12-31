@@ -1,0 +1,196 @@
+(() => {
+'use strict';
+const KEY = 'gagyebu-v1', $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const won = n => Math.round(n).toLocaleString('ko-KR') + '원';
+const num = v => Number(String(v).replace(/[^0-9]/g, '')) || 0;
+const md = d => `${+d.slice(5, 7)}/${+d.slice(8)}`;
+const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const icon = c => (L.CATS.find(x => x[0] === c) || L.CATS[9])[1];
+const fresh = () => ({ tx: [], fixed: [], checked: {}, goal: { name: '휴대폰', target: 1000000, saved: 0 }, settings: { payday: 25, budget: 600000, override: {} } });
+let S = fresh(), tab = 'home', shift = 0, draft = null;
+try { const d = JSON.parse(localStorage.getItem(KEY)); if (d) S = { ...S, ...d, settings: { ...S.settings, ...d.settings } }; }
+catch (e) { alert('저장된 내용을 읽지 못했어요. 백업 파일이 있으면 설정에서 복원하세요.'); }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('저장하지 못했어요'); } };
+const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2200); };
+const sheet = $('#sheet');
+const open = html => { sheet.innerHTML = html; if (!sheet.open) sheet.showModal(); };
+const viewDate = () => shift ? L.cycle(today(), S.settings.payday, shift).start : today();
+const pending = () => S.tx.flatMap(t => (t.split || []).map((p, i) => ({ t, p, i })).filter(x => !x.p.paid));
+
+const views = {
+  home() {
+    const s = L.summary(S, viewDate(), today()), pct = s.budget ? s.spent / s.budget * 100 : 0;
+    let h = `<div class="pair" style="justify-content:space-between;align-items:center;margin:0 0 8px"><button class="mini" data-act="prev" aria-label="이전 달">‹</button><small>${md(s.start)} ~ ${md(s.end)}</small><button class="mini" data-act="next" aria-label="다음 달" ${shift >= 0 ? 'disabled style="opacity:.3"' : ''}>›</button></div>
+    <small>${shift ? '그 달에 남은 생활비' : '다음 월급까지 남은 생활비'}</small><h1 class="${s.left < 0 ? 'over' : ''}">${won(s.left)}</h1><div class="meter"><i class="${s.left < 0 ? 'over' : ''}" style="width:${Math.min(100, pct)}%"></i></div>
+    <small>${won(s.spent)} 씀 / ${won(s.budget)}${s.rest ? ` · ${s.rest}일 남음 · 하루 ${won(s.daily)}` : ''}</small>`;
+    if (!s.list.length) return h + '<p class="empty">아직 적은 내역이 없어요.<br>아래에 “점심 9000”처럼 적거나 ＋를 누르세요.</p>';
+    let day = '';
+    for (const t of s.list) {
+      if (t.date !== day) { day = t.date; h += `<div class="day"><span>${md(day)} ${'일월화수목금토'[new Date(day).getUTCDay()]}${day === today() ? ' · 오늘' : ''}</span><span>${won(s.list.filter(x => x.date === day).reduce((a, x) => a + L.mine(x), 0))}</span></div>`; }
+      h += `<button class="row" data-act="edit" data-id="${t.id}"><span class="ic">${icon(t.cat)}</span><span class="g"><b>${esc(t.memo || t.cat)}</b><small>${esc(t.cat)}${t.split ? ` · ${won(t.amount)} 중 내 몫` : ''}</small></span><b>${won(L.mine(t))}</b></button>`;
+    }
+    return h;
+  },
+  fixed() {
+    const c = L.cycle(today(), S.settings.payday), list = L.fixedIn(S.fixed, c, S.settings.payday), done = S.checked[c.start] || [];
+    const left = list.filter(f => !done.includes(f.id));
+    return `<h2>고정비 체크</h2><small>${md(c.start)} ~ ${md(c.end)} · 나간 것을 눌러 표시하세요</small><h1>${won(left.reduce((a, f) => a + f.amount, 0))}</h1><small>아직 확인 안 한 금액 (${left.length}건)</small>` +
+      (list.map(f => `<div class="row ${done.includes(f.id) ? 'done' : ''}"><button class="ic" data-act="check" data-id="${f.id}" aria-label="${esc(f.name)} 확인">${done.includes(f.id) ? '✓' : '○'}</button><button class="g" data-act="fixedEdit" data-id="${f.id}" style="text-align:left"><b>${esc(f.name)}</b><small>${md(f.date)}${f.every ? ` · ${f.every}개월마다` : ''}</small></button><b>${won(f.amount)}</b></div>`).join('') || '<p class="empty">설정에서 내 설정 파일을 불러오거나<br>아래 버튼으로 추가하세요.</p>') +
+      '<button class="btn alt" data-act="fixedNew">＋ 고정비 추가</button>';
+  },
+  split() {
+    const due = pending(), all = S.tx.filter(t => t.split).sort((a, b) => b.date.localeCompare(a.date));
+    return `<h2>정산</h2><h1>${won(due.reduce((a, x) => a + x.p.amount, 0))}</h1><small>아직 받을 돈</small>` +
+      (all.map(t => `<div class="day"><span>${md(t.date)} ${esc(t.memo || t.cat)} · ${won(t.amount)}</span><span>내 몫 ${won(L.mine(t))}</span></div>${t.split.map((p, i) => `<div class="row ${p.paid ? 'done' : ''}"><span class="g"><b>${esc(p.name)}</b><small>${p.paid ? '받음' : '안 받음'}</small></span><b>${won(p.amount)}</b><button class="mini" data-act="paid" data-id="${t.id}" data-i="${i}">${p.paid ? '취소' : '받음'}</button></div>`).join('')}<div class="pair"><button class="mini" data-act="copy" data-id="${t.id}">요청 문구 복사</button><button class="mini" data-act="edit" data-id="${t.id}">이름·금액 수정</button></div>`).join('') || '<p class="empty">＋를 눌러 금액을 넣고<br>“나눠 내기” 인원을 고르면 여기에 보여요.</p>');
+  },
+  goal() {
+    const g = S.goal, rest = Math.max(0, g.target - g.saved), pct = g.target ? Math.min(100, g.saved / g.target * 100) : 0;
+    return `<h2>${esc(g.name)} 모으기</h2><h1>${won(g.saved)}</h1><div class="meter"><i style="width:${pct}%"></i></div><small>목표 ${won(g.target)} · ${Math.round(pct)}% · ${rest ? won(rest) + ' 남음' : '다 모았어요!'}</small>
+    ${rest ? `<small style="margin-top:8px">월 5만 원이면 ${Math.ceil(rest / 50000)}개월, 10만 원이면 ${Math.ceil(rest / 100000)}개월</small>` : ''}
+    <label>이번에 넣은 금액<input id="g-add" inputmode="numeric"></label><button class="btn" data-act="deposit">넣기</button><button class="btn alt" data-act="withdraw">빼기</button>
+    <label>목표 이름<input id="g-name" value="${esc(g.name)}"></label><label>목표 금액<input id="g-target" inputmode="numeric" value="${g.target}"></label><button class="btn alt" data-act="goalSave">목표 저장</button>`;
+  },
+  set() {
+    const s = S.settings, c = L.cycle(today(), s.payday);
+    return `<h2>설정</h2><label>월급날 (1~28일)<input id="s-pay" inputmode="numeric" value="${s.payday}"></label><label>한 달 생활비<input id="s-budget" inputmode="numeric" value="${s.budget}"></label><label>이번 달(${md(c.start)}~)만 다른 금액 (비우면 위 금액)<input id="s-over" inputmode="numeric" value="${s.override[c.start] ?? ''}"></label><button class="btn" data-act="setSave">저장</button>
+    <label>내 설정 파일 (고정비·목표·예산)<input type="file" data-file="setup" accept=".json"></label>
+    <label style="margin-top:24px">백업 — 내용은 이 휴대폰에만 있어요</label><button class="btn alt" data-act="backup">백업 파일 저장</button><label>백업에서 복원 (지금 내용을 바꿔요)<input type="file" data-file="restore" accept=".json"></label>
+    <button class="btn red" data-act="wipe">모두 지우기</button>`;
+  }
+};
+function render() {
+  $('#view').innerHTML = views[tab]();
+  $$('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  $('#bar').hidden = !(tab === 'home' || tab === 'split');
+}
+
+/* 키패드 입력·수정 창. draft를 고친 뒤 저장할 때만 S에 반영 */
+function entry(t) {
+  draft = t ? JSON.parse(JSON.stringify(t)) : { id: '', date: today(), amount: 0, cat: '식비', memo: '' };
+  draft.typedCat = !!t;
+  drawEntry();
+}
+function drawEntry() {
+  const d = draft, n = 1 + (d.split?.length || 0);
+  open(`<div id="amt">${won(d.amount)}</div><div class="chips">${L.CATS.map(c => `<button data-act="cat" data-v="${c[0]}" class="${c[0] === d.cat ? 'on' : ''}">${c[1]} ${c[0]}</button>`).join('')}</div>
+  ${d.cat === '동백전' ? '<small>충전한 금액만 적으세요. 동백전으로 결제한 건은 따로 적지 않아요.</small>' : ''}
+  <div class="pad">${['1','2','3','4','5','6','7','8','9','00','0','⌫'].map(k => `<button data-act="key" data-v="${k}">${k}</button>`).join('')}</div>
+  <div class="pair"><input class="field" id="e-memo" placeholder="메모 (선택)" value="${esc(d.memo)}"><input class="field" id="e-date" type="date" value="${d.date}"></div>
+  <label>나눠 내기 (나 포함 인원)<select id="e-people">${[1,2,3,4,5,6,7,8].map(i => `<option value="${i}" ${i === n ? 'selected' : ''}>${i === 1 ? '안 나눔' : i + '명'}</option>`).join('')}</select></label>
+  ${(d.split || []).map((p, i) => `<div class="pair sp"><input class="field n" value="${esc(p.name)}" aria-label="이름"><input class="field a" inputmode="numeric" value="${p.amount}" aria-label="금액"></div>`).join('')}
+  <button class="btn" data-act="saveEntry">저장</button>${d.id ? '<button class="btn red" data-act="delEntry">삭제</button>' : ''}<button class="btn alt" data-act="close">닫기</button>`);
+}
+// 창을 다시 그리기 전에 손으로 친 값을 draft에 옮긴다
+function keep() {
+  if (!$('#e-memo')) return;
+  draft.memo = $('#e-memo').value.trim(); draft.date = $('#e-date').value || today();
+  $$('.sp').forEach((r, i) => Object.assign(draft.split[i], { name: r.querySelector('.n').value.trim() || '친구' + (i + 1), amount: num(r.querySelector('.a').value) }));
+}
+const even = n => n > 1 ? L.split(draft.amount, n).map((p, i) => ({ ...p, name: draft.split?.[i]?.name || p.name, paid: !!draft.split?.[i]?.paid })) : undefined;
+function fixedSheet(f) {
+  f = f || { id: '', name: '', amount: '', day: S.settings.payday };
+  open(`<h2>고정비</h2><label>이름<input id="f-name" value="${esc(f.name)}"></label><label>금액<input id="f-amt" inputmode="numeric" value="${f.amount}"></label><label>나가는 날 (1~28)<input id="f-day" inputmode="numeric" value="${f.day}"></label><label>주기<select id="f-every">${[[0,'매달'],[2,'2개월마다'],[3,'3개월마다'],[6,'6개월마다'],[12,'1년마다']].map(([v, n]) => `<option value="${v}" ${v === (f.every || 0) ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label>처음 나가는 달<input id="f-first" type="month" value="${f.first || today().slice(0, 7)}"></label><button class="btn" data-act="fixedSave" data-id="${f.id}">저장</button>${f.id ? `<button class="btn red" data-act="fixedDel" data-id="${f.id}">삭제</button>` : ''}<button class="btn alt" data-act="close">닫기</button>`);
+}
+const byId = id => S.tx.find(t => t.id === id);
+const acts = {
+  close: () => sheet.close(),
+  prev: () => shift--, next: () => shift = Math.min(0, shift + 1),
+  edit: b => entry(byId(b.dataset.id)),
+  cat: b => { keep(); draft.cat = b.dataset.v; draft.typedCat = true; drawEntry(); },
+  key: b => {
+    const k = b.dataset.v, s = String(draft.amount || '');
+    draft.amount = k === '⌫' ? Number(s.slice(0, -1)) : Math.min(99999999, Number(s + k));
+    $('#amt').textContent = won(draft.amount);
+    if (draft.split) { const e = even(draft.split.length + 1); $$('.sp .a').forEach((i, x) => i.value = e[x].amount); }
+  },
+  saveEntry: () => {
+    keep();
+    if (!draft.amount) return toast('금액을 눌러주세요');
+    if ((draft.split || []).reduce((a, p) => a + p.amount, 0) > draft.amount) return toast('받을 돈이 결제 금액보다 커요');
+    const { typedCat, ...t } = draft;
+    if (!typedCat && t.memo) t.cat = L.guess(t.memo);
+    if (t.id) S.tx[S.tx.findIndex(x => x.id === t.id)] = t; else S.tx.push({ ...t, id: uid() });
+    sheet.close(); shift = 0; toast('적었어요');
+  },
+  delEntry: () => { if (confirm('이 내역을 지울까요?')) { S.tx = S.tx.filter(t => t.id !== draft.id); sheet.close(); } },
+  check: b => { const k = L.cycle(today(), S.settings.payday).start, l = S.checked[k] || []; S.checked[k] = l.includes(b.dataset.id) ? l.filter(x => x !== b.dataset.id) : [...l, b.dataset.id]; },
+  fixedNew: () => fixedSheet(), fixedEdit: b => fixedSheet(S.fixed.find(f => f.id === b.dataset.id)),
+  fixedSave: b => {
+    const every = +$('#f-every').value, f = { id: b.dataset.id || uid(), name: $('#f-name').value.trim(), amount: num($('#f-amt').value), day: Math.min(28, Math.max(1, num($('#f-day').value) || 1)) };
+    if (!f.name || !f.amount) return toast('이름과 금액을 넣어주세요');
+    if (every) f.every = every;
+    const old = S.fixed.find(x => x.id === f.id);
+    if (every || old?.first) f.first = $('#f-first').value || today().slice(0, 7);
+    const i = S.fixed.findIndex(x => x.id === f.id); if (i < 0) S.fixed.push(f); else S.fixed[i] = f;
+    sheet.close();
+  },
+  fixedDel: b => { if (confirm('이 고정비를 지울까요?')) { S.fixed = S.fixed.filter(f => f.id !== b.dataset.id); sheet.close(); } },
+  paid: b => { const p = byId(b.dataset.id).split[+b.dataset.i]; p.paid = !p.paid; },
+  copy: async b => {
+    const t = byId(b.dataset.id), due = t.split.filter(p => !p.paid);
+    if (!due.length) return toast('모두 받았어요');
+    const text = `${md(t.date)} ${t.memo || t.cat} ${won(t.amount)} 정산 부탁해!\n` + due.map(p => `${p.name} ${won(p.amount)}`).join('\n');
+    try { await navigator.clipboard.writeText(text); toast('복사했어요'); }
+    catch (e) { open(`<label>길게 눌러 복사하세요</label><textarea class="field" rows="6" readonly>${esc(text)}</textarea><button class="btn alt" data-act="close">닫기</button>`); }
+  },
+  deposit: () => { const v = num($('#g-add').value); if (v) S.goal.saved += v; },
+  withdraw: () => { const v = num($('#g-add').value); if (v) S.goal.saved = Math.max(0, S.goal.saved - v); },
+  goalSave: () => { S.goal.name = $('#g-name').value.trim() || '목표'; S.goal.target = num($('#g-target').value); toast('저장했어요'); },
+  setSave: () => {
+    S.settings.payday = Math.min(28, Math.max(1, num($('#s-pay').value) || 25));
+    S.settings.budget = num($('#s-budget').value);
+    const k = L.cycle(today(), S.settings.payday).start, v = $('#s-over').value.trim();
+    if (v) S.settings.override[k] = num(v); else delete S.settings.override[k];
+    toast('저장했어요');
+  },
+  backup: async () => {
+    const file = new File([JSON.stringify({ type: 'gagyebu-backup', ...S })], `가계부백업_${today()}.json`, { type: 'application/json' });
+    if (navigator.canShare?.({ files: [file] }) && /iPhone|iPad/.test(navigator.userAgent)) { try { await navigator.share({ files: [file] }); } catch (e) {} return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  },
+  wipe: () => { if (confirm('정말 모두 지울까요? 되돌릴 수 없어요.')) { S = fresh(); toast('지웠어요'); } }
+};
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'plus') return entry();
+  if (b.dataset.tab) { tab = b.dataset.tab; render(); $('#view').scrollTop = 0; return; }
+  const act = b.dataset.act; if (!act) return;
+  acts[act](b); save();
+  if (!['key', 'cat', 'edit', 'fixedNew', 'fixedEdit', 'copy'].includes(act)) render();
+});
+document.addEventListener('change', async e => {
+  const el = e.target;
+  if (el.id === 'e-people') { keep(); draft.split = even(+el.value); return drawEntry(); }
+  if (!el.dataset.file) return;
+  try {
+    const d = JSON.parse(await el.files[0].text()), { type, ...rest } = d;
+    if (el.dataset.file === 'setup') {
+      if (type !== 'gagyebu-setup') throw new Error();
+      // 고정비·목표·예산만 채운다. 이미 모은 금액은 덮어쓰지 않는다
+      S.fixed = rest.fixed; S.settings = { ...S.settings, ...rest.settings, override: { ...rest.settings.override, ...S.settings.override } };
+      if (!S.goal.saved) S.goal = rest.goal;
+    } else {
+      if (type !== 'gagyebu-backup' || !Array.isArray(rest.tx)) throw new Error();
+      if (S.tx.length && !confirm('지금 내용을 백업으로 바꿀까요?')) return;
+      S = { ...fresh(), ...rest };
+    }
+    save(); toast('불러왔어요'); tab = 'home'; render();
+  } catch (err) { toast('맞는 파일이 아니에요'); }
+  finally { el.value = ''; }
+});
+$('#quick').addEventListener('submit', e => {
+  e.preventDefault();
+  const r = L.parse($('#text').value);
+  if (!r) return toast('“점심 9000”처럼 금액을 같이 적어주세요');
+  const t = { id: uid(), date: today(), amount: r.amount, cat: r.cat, memo: r.memo };
+  if (r.people > 1) t.split = L.split(r.amount, r.people);
+  S.tx.push(t); save(); $('#text').value = ''; $('#text').blur(); shift = 0; tab = 'home'; render();
+  toast(`${r.cat} ${won(r.amount)} 적었어요 · 눌러서 수정`);
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+navigator.storage?.persist?.();
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+render();
+})();
