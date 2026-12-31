@@ -109,11 +109,42 @@ function fixedSheet(f) {
   open(`<h2>고정비</h2><label>이름<input id="f-name" value="${esc(f.name)}"></label><label>금액<input id="f-amt" inputmode="numeric" value="${f.amount}"></label><label>나가는 날 (1~28)<input id="f-day" inputmode="numeric" value="${f.day}"></label><label>주기<select id="f-every">${[[0,'매달'],[2,'2개월마다'],[3,'3개월마다'],[6,'6개월마다'],[12,'1년마다']].map(([v, n]) => `<option value="${v}" ${v === (f.every || 0) ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label>처음 나가는 달<input id="f-first" type="month" value="${f.first || today().slice(0, 7)}"></label><button class="btn" data-act="fixedSave" data-id="${f.id}">저장</button>${f.id ? `<button class="btn red" data-act="fixedDel" data-id="${f.id}">삭제</button>` : ''}<button class="btn alt" data-act="close">닫기</button>`);
 }
 /* 메뉴로 나눠 내기 */
+// 사진 글자 읽기. 모두 휴대폰 안에서 처리하고 처음 쓸 때만 인식 파일을 받는다
+let ocrWorker = null;
+const loadScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => { s.remove(); no(new Error()); }; document.head.append(s); });
+async function readPhoto(file) {
+  const img = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const k = Math.min(1, 2000 / Math.max(img.width, img.height)), cv = document.createElement('canvas');
+  cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+  const g = cv.getContext('2d'); g.filter = 'grayscale(1) contrast(1.3)'; g.drawImage(img, 0, 0, cv.width, cv.height);
+  if (!ocrWorker) {
+    if (!window.Tesseract) await loadScript('ocr/tesseract.min.js');
+    const base = new URL('ocr/', location.href).href;
+    ocrWorker = await Tesseract.createWorker('kor', 1, { workerPath: base + 'worker.min.js', corePath: base, langPath: base, workerBlobURL: false, errorHandler: () => {} });
+    await ocrWorker.setParameters({ preserve_interword_spaces: '1' });
+  }
+  const { data } = await ocrWorker.recognize(cv);
+  return data.text.split('\n').map(l => l.trim()).filter(Boolean).join('\n');
+}
+async function photo(input) {
+  const file = input.files[0], bill = B, status = $('#b-status');
+  if (!file) return;
+  input.disabled = true; status.textContent = '사진을 읽는 중이에요… 처음에는 시간이 더 걸려요';
+  let text = '';
+  try { text = await readPhoto(file); }
+  catch (e) { ocrWorker = null; }
+  if (B !== bill || !status.isConnected) return; // 그사이 창을 닫았으면 버린다
+  keepBill();
+  if (text) B.text = [B.text.trim(), text].filter(Boolean).join('\n');
+  drawBill();
+  $('#b-status').textContent = text ? '읽었어요. 틀린 글자와 가격을 고치고, 안 시킨 줄은 지운 뒤 “메뉴 읽기”를 누르세요' : '사진을 읽지 못했어요. 인터넷 연결을 확인하거나 더 밝고 반듯하게 찍어주세요';
+}
 let B = null;
 function drawBill() {
   const top = sheet.scrollTop;
   open(`<h2>메뉴로 나눠 내기</h2>
   <label>같이 먹은 사람 (나 빼고, 쉼표로 구분)<input id="b-names" value="${esc(B.people)}" placeholder="민수, 지영"></label>
+  <label class="btn alt file">📷 메뉴판·영수증 사진 넣기<input type="file" id="b-photo" accept="image/*"></label><small id="b-status">사진은 휴대폰 안에서만 읽어요</small>
   <label>메뉴와 가격 (한 줄에 하나)<textarea class="field" id="b-text" rows="4" placeholder="삼겹살 14,000 x3&#10;냉면 8,000&#10;소주 5,000 2병">${esc(B.text)}</textarea></label>
   <small>메뉴판·영수증 사진에서 글자를 길게 눌러 복사한 뒤 붙여넣어도 돼요. 잘못 읽힌 곳은 고쳐 주세요.</small>
   <button class="btn alt" data-act="billRead">메뉴 읽기</button>
@@ -218,6 +249,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', async e => {
   const el = e.target;
+  if (el.id === 'b-photo') return photo(el);
   if (el.id === 'e-people') { keep(); draft.split = even(+el.value); return drawEntry(); }
   if (!el.dataset.file) return;
   try {

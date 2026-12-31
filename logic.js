@@ -56,6 +56,7 @@ function menu(text) {
   const out = []; let name = '';
   for (let line of String(text).split('\n')) {
     let qty = 1;
+    line = line.replace(/(\d)\.(?=\d{3}(?!\d))/g, '$1,'); // 사진에서 콤마가 점으로 읽히는 경우
     const q = line.match(/[x×*]\s*(\d{1,2})(?!\d)|(\d{1,2})\s*(?:개|인분|병|잔)/i);
     if (q) { qty = +(q[1] || q[2]) || 1; line = line.replace(q[0], ' '); }
     const nums = [...line.matchAll(/\d[\d,]*/g)].filter(m => +m[0].replace(/,/g, '') >= 100);
