@@ -15,7 +15,21 @@ catch (e) { alert('저장된 내용을 읽지 못했어요. 백업 파일이 있
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('저장하지 못했어요'); } };
 const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2200); };
 const sheet = $('#sheet');
-const open = html => { sheet.innerHTML = html; if (!sheet.open) sheet.showModal(); };
+const open = html => { sheet.innerHTML = html; if (!sheet.open) sheet.showModal(); formatAll(); };
+// 금액 칸은 치는 동안 천 단위 콤마를 붙인다. 커서 뒤의 숫자 개수를 유지해 위치를 지킨다
+const MONEY = '#g-add,#g-target,#s-budget,#s-over,#f-amt,.sp .a,#text';
+function commas(el) {
+  const v = el.value, out = el.id === 'text'
+    ? v.replace(/\d[\d,]*/g, m => m.replace(/,/g, '').replace(/\B(?=(\d{3})+$)/g, ','))
+    : v.replace(/\D/g, '').replace(/\B(?=(\d{3})+$)/g, ',');
+  if (out === v) return;
+  let after = v.slice(el.selectionEnd ?? v.length).replace(/,/g, '').length, pos = out.length;
+  while (after > 0 && pos > 0) if (out[--pos] !== ',') after--;
+  el.value = out;
+  if (document.activeElement === el) el.setSelectionRange(pos, pos);
+}
+const formatAll = () => $$(MONEY).forEach(commas);
+document.addEventListener('input', e => { if (e.target.matches(MONEY) && !e.isComposing) commas(e.target); });
 const viewDate = () => shift ? L.cycle(today(), S.settings.payday, shift).start : today();
 const pending = () => S.tx.flatMap(t => (t.split || []).map((p, i) => ({ t, p, i })).filter(x => !x.p.paid));
 
@@ -64,6 +78,7 @@ function render() {
   $('#view').innerHTML = views[tab]();
   $$('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   $('#bar').hidden = !(tab === 'home' || tab === 'split');
+  formatAll();
 }
 
 /* 키패드 입력·수정 창. draft를 고친 뒤 저장할 때만 S에 반영 */
@@ -103,7 +118,7 @@ const acts = {
     const k = b.dataset.v, s = String(draft.amount || '');
     draft.amount = k === '⌫' ? Number(s.slice(0, -1)) : Math.min(99999999, Number(s + k));
     $('#amt').textContent = won(draft.amount);
-    if (draft.split) { const e = even(draft.split.length + 1); $$('.sp .a').forEach((i, x) => i.value = e[x].amount); }
+    if (draft.split) { const e = even(draft.split.length + 1); $$('.sp .a').forEach((i, x) => i.value = e[x].amount); formatAll(); }
   },
   saveEntry: () => {
     keep();
