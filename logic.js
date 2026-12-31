@@ -51,6 +51,33 @@ function parse(s) {
   return { memo, amount, cat: guess(memo), people };
 }
 const split = (amount, n) => Array.from({ length: Math.max(0, n - 1) }, (_, i) => ({ name: '친구' + (i + 1), amount: Math.floor(amount / n), paid: false }));
-const api = { CATS, guess, cycle, summary, fixedIn, parse, split, mine };
+// 메뉴 글자 → [{name, price, qty}]. 이름과 가격이 줄이 나뉘어 있어도 붙인다
+function menu(text) {
+  const out = []; let name = '';
+  for (let line of String(text).split('\n')) {
+    let qty = 1;
+    const q = line.match(/[x×*]\s*(\d{1,2})(?!\d)|(\d{1,2})\s*(?:개|인분|병|잔)/i);
+    if (q) { qty = +(q[1] || q[2]) || 1; line = line.replace(q[0], ' '); }
+    const nums = [...line.matchAll(/\d[\d,]*/g)].filter(m => +m[0].replace(/,/g, '') >= 100);
+    const p = nums[nums.length - 1];
+    const word = (p ? line.slice(0, p.index) : line).replace(/[₩원.·…:\-\s]+$/, '').replace(/^[\s₩]+/, '').replace(/\s+/g, ' ');
+    if (!p) { name = word; continue; }
+    out.push({ name: word || name || '메뉴', price: +p[0].replace(/,/g, ''), qty }); name = '';
+  }
+  return out;
+}
+// 먹은 사람끼리 나눈다. names[0]은 나. 원 단위 나머지는 내가 낸다
+function bill(names, items) {
+  const sum = names.map(() => 0); let total = 0;
+  for (const it of items) {
+    const eaters = names.map((_, i) => i).filter(i => it.who[i]), cost = it.price * it.qty;
+    if (!eaters.length) continue;
+    total += cost; eaters.forEach(i => sum[i] += cost / eaters.length);
+  }
+  const share = sum.map(v => Math.floor(v + 1e-6));
+  share[0] = total - share.slice(1).reduce((a, b) => a + b, 0);
+  return { total, share };
+}
+const api = { menu, bill, CATS, guess, cycle, summary, fixedIn, parse, split, mine };
 if (typeof module !== 'undefined') module.exports = api; else root.L = api;
 })(this);

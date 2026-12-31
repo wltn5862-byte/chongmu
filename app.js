@@ -56,8 +56,8 @@ const views = {
   },
   split() {
     const due = pending(), all = S.tx.filter(t => t.split).sort((a, b) => b.date.localeCompare(a.date));
-    return `<h2>정산</h2><h1>${won(due.reduce((a, x) => a + x.p.amount, 0))}</h1><small>아직 받을 돈</small>` +
-      (all.map(t => `<div class="day"><span>${md(t.date)} ${esc(t.memo || t.cat)} · ${won(t.amount)}</span><span>내 몫 ${won(L.mine(t))}</span></div>${t.split.map((p, i) => `<div class="row ${p.paid ? 'done' : ''}"><span class="g"><b>${esc(p.name)}</b><small>${p.paid ? '받음' : '안 받음'}</small></span><b>${won(p.amount)}</b><button class="mini" data-act="paid" data-id="${t.id}" data-i="${i}">${p.paid ? '취소' : '받음'}</button></div>`).join('')}<div class="pair"><button class="mini" data-act="copy" data-id="${t.id}">요청 문구 복사</button><button class="mini" data-act="edit" data-id="${t.id}">이름·금액 수정</button></div>`).join('') || '<p class="empty">＋를 눌러 금액을 넣고<br>“나눠 내기” 인원을 고르면 여기에 보여요.</p>');
+    return `<h2>정산</h2><h1>${won(due.reduce((a, x) => a + x.p.amount, 0))}</h1><small>아직 받을 돈</small><button class="btn" data-act="bill">🍽️ 메뉴로 나눠 내기</button>` +
+      (all.map(t => `<div class="day"><span>${md(t.date)} ${esc(t.memo || t.cat)} · ${won(t.amount)}</span><span>내 몫 ${won(L.mine(t))}</span></div>${t.split.map((p, i) => `<div class="row ${p.paid ? 'done' : ''}"><span class="g"><b>${esc(p.name)}</b><small>${p.paid ? '받음' : '안 받음'}</small></span><b>${won(p.amount)}</b><button class="mini" data-act="paid" data-id="${t.id}" data-i="${i}">${p.paid ? '취소' : '받음'}</button></div>`).join('')}<div class="pair"><button class="mini" data-act="copy" data-id="${t.id}">요청 문구 복사</button><button class="mini" data-act="edit" data-id="${t.id}">이름·금액 수정</button></div>`).join('') || '<p class="empty">메뉴별로 나누려면 위 버튼,<br>똑같이 나누려면 ＋에서 인원을 고르세요.</p>');
   },
   goal() {
     const g = S.goal, rest = Math.max(0, g.target - g.saved), pct = g.target ? Math.min(100, g.saved / g.target * 100) : 0;
@@ -108,9 +108,50 @@ function fixedSheet(f) {
   f = f || { id: '', name: '', amount: '', day: S.settings.payday };
   open(`<h2>고정비</h2><label>이름<input id="f-name" value="${esc(f.name)}"></label><label>금액<input id="f-amt" inputmode="numeric" value="${f.amount}"></label><label>나가는 날 (1~28)<input id="f-day" inputmode="numeric" value="${f.day}"></label><label>주기<select id="f-every">${[[0,'매달'],[2,'2개월마다'],[3,'3개월마다'],[6,'6개월마다'],[12,'1년마다']].map(([v, n]) => `<option value="${v}" ${v === (f.every || 0) ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label>처음 나가는 달<input id="f-first" type="month" value="${f.first || today().slice(0, 7)}"></label><button class="btn" data-act="fixedSave" data-id="${f.id}">저장</button>${f.id ? `<button class="btn red" data-act="fixedDel" data-id="${f.id}">삭제</button>` : ''}<button class="btn alt" data-act="close">닫기</button>`);
 }
+/* 메뉴로 나눠 내기 */
+let B = null;
+function drawBill() {
+  const top = sheet.scrollTop;
+  open(`<h2>메뉴로 나눠 내기</h2>
+  <label>같이 먹은 사람 (나 빼고, 쉼표로 구분)<input id="b-names" value="${esc(B.people)}" placeholder="민수, 지영"></label>
+  <label>메뉴와 가격 (한 줄에 하나)<textarea class="field" id="b-text" rows="4" placeholder="삼겹살 14,000 x3&#10;냉면 8,000&#10;소주 5,000 2병">${esc(B.text)}</textarea></label>
+  <small>메뉴판·영수증 사진에서 글자를 길게 눌러 복사한 뒤 붙여넣어도 돼요. 잘못 읽힌 곳은 고쳐 주세요.</small>
+  <button class="btn alt" data-act="billRead">메뉴 읽기</button>
+  ${B.items.map((it, n) => `<div class="item"><div class="pair"><b class="g">${esc(it.name)}</b><span>${won(it.price)}</span></div><div class="chips"><button data-act="billQty" data-n="${n}" data-d="-1" aria-label="수량 줄이기">－</button><button class="qty" tabindex="-1">${it.qty}개</button><button data-act="billQty" data-n="${n}" data-d="1" aria-label="수량 늘리기">＋</button>${B.names.map((name, i) => `<button data-act="billWho" data-n="${n}" data-i="${i}" class="${it.who[i] ? 'on' : ''}">${esc(name)}</button>`).join('')}</div></div>`).join('')}
+  ${B.items.length ? billTotal() : ''}
+  <button class="btn alt" data-act="close">닫기</button>`);
+  sheet.scrollTop = top;
+}
+function billTotal() {
+  const r = L.bill(B.names, B.items), none = B.items.filter(it => !it.who.some(Boolean)).length;
+  return `<div class="day"><span>합계</span><span>${won(r.total)}</span></div>${B.names.map((n, i) => `<div class="row"><span class="g">${esc(n)}</span><b>${won(r.share[i])}</b></div>`).join('')}${none ? `<small class="over">먹은 사람이 없는 메뉴 ${none}개는 합계에서 빠졌어요</small>` : ''}<input class="field" id="b-memo" placeholder="가게 이름 (선택)" value="${esc(B.memo)}" style="margin-top:8px"><button class="btn" data-act="billSave">내가 계산했어요 · 저장</button>`;
+}
+// 입력칸 값을 B에 옮긴다
+function keepBill() {
+  B.people = $('#b-names').value; B.text = $('#b-text').value; B.memo = $('#b-memo')?.value.trim() || B.memo;
+}
 const byId = id => S.tx.find(t => t.id === id);
 const acts = {
   close: () => sheet.close(),
+  bill: () => { B = { people: '', text: '', memo: '', names: ['나'], items: [] }; drawBill(); sheet.scrollTop = 0; },
+  billRead: () => {
+    keepBill();
+    const names = ['나', ...B.people.split(/[,，、]/).map(s => s.trim()).filter(Boolean)], items = L.menu(B.text);
+    if (names.length < 2) return toast('같이 먹은 사람을 적어주세요');
+    if (!items.length) return toast('“냉면 8,000”처럼 가격을 같이 적어주세요');
+    B.names = names; B.items = items.map(it => ({ ...it, who: names.map(() => true) })); drawBill();
+    toast('처음엔 모두 선택(공통)이에요. 안 먹은 사람을 눌러 빼세요');
+  },
+  billWho: b => { keepBill(); const w = B.items[+b.dataset.n].who; w[+b.dataset.i] = !w[+b.dataset.i]; drawBill(); },
+  billQty: b => { keepBill(); const it = B.items[+b.dataset.n]; it.qty = Math.max(1, it.qty + +b.dataset.d); drawBill(); },
+  billSave: () => {
+    keepBill();
+    const r = L.bill(B.names, B.items);
+    if (!r.total) return toast('나눌 금액이 없어요');
+    const split = B.names.slice(1).map((name, i) => ({ name, amount: r.share[i + 1], paid: false })).filter(p => p.amount);
+    S.tx.push({ id: uid(), date: today(), amount: r.total, cat: '식비', memo: B.memo || '함께 먹기', ...(split.length && { split }) });
+    sheet.close(); shift = 0; toast(`내 몫 ${won(r.share[0])}만 적었어요`);
+  },
   prev: () => shift--, next: () => shift = Math.min(0, shift + 1),
   edit: b => entry(byId(b.dataset.id)),
   cat: b => { keep(); draft.cat = b.dataset.v; draft.typedCat = true; drawEntry(); },
@@ -173,7 +214,7 @@ document.addEventListener('click', e => {
   if (b.dataset.tab) { tab = b.dataset.tab; render(); $('#view').scrollTop = 0; return; }
   const act = b.dataset.act; if (!act) return;
   acts[act](b); save();
-  if (!['key', 'cat', 'edit', 'fixedNew', 'fixedEdit', 'copy'].includes(act)) render();
+  if (!['key', 'cat', 'edit', 'fixedNew', 'fixedEdit', 'copy', 'bill', 'billRead', 'billWho', 'billQty'].includes(act)) render();
 });
 document.addEventListener('change', async e => {
   const el = e.target;
