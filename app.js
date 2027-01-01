@@ -178,13 +178,15 @@ function plan(items) {
   return items.map(a => {
     const c = L.cycle(a.date, S.settings.payday), fixed = L.fixedIn(S.fixed, c, S.settings.payday);
     const done = S.checked[c.start] || [], rule = S.rules[a.who];
-    let choice = 'cat:' + L.guess(a.who + ' ' + a.kind), note = '';
-    const same = fixed.find(f => f.amount === a.amount && !done.includes(f.id) && !used.has(f.id));
+    const cat = L.guess(a.who + ' ' + a.kind);
+    let choice = 'cat:' + cat, note = '';
+    // 금액만 같다고 고정비로 보지 않는다. 생활비가 분명한 곳(동백전·쿠팡 등)은 빼고, 나가는 날 앞뒤 3일만
+    const same = cat === '기타' && fixed.find(f => f.amount === a.amount && !done.includes(f.id) && !used.has(f.id) && Math.abs(Date.parse(f.date) - Date.parse(a.date)) <= 3 * 864e5);
     if (S.settings.account && a.tail !== S.settings.account) { choice = 'skip'; note = '생활비 통장이 아니에요'; }
-    else if (same) choice = 'fix:' + same.id;
+    else if (same) { choice = 'fix:' + same.id; note = '금액이 같아 고정비로 골랐어요'; }
     else if (a.self) { choice = 'skip'; note = '내 계좌로 보낸 돈'; }
     else if (rule && (!rule.startsWith('fix:') || fixed.some(f => 'fix:' + f.id === rule))) choice = rule;
-    else if (S.tx.some(t => t.date === a.date && t.amount === a.amount)) { choice = 'skip'; note = '같은 날 같은 금액이 이미 있어요'; }
+    else if (S.tx.some(t => t.date === a.date && t.amount === a.amount && (cat === '기타' || t.cat === cat))) { choice = 'skip'; note = '같은 날 같은 금액이 이미 있어요'; }
     if (choice.startsWith('fix:')) used.add(choice.slice(4));
     return { ...a, choice, first: choice, note, fixed };
   });
