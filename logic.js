@@ -79,6 +79,25 @@ function bill(names, items) {
   share[0] = total - share.slice(1).reduce((a, b) => a + b, 0);
   return { total, share };
 }
-const api = { menu, bill, CATS, guess, cycle, summary, fixedIn, parse, split, mine };
+// 은행 알림을 쌓은 글 → {items, bad}. "출금 1원\n홍*동님 01/01 09:40 계좌 받는곳 적요 금액\n잔액N"
+function alerts(text, today) {
+  const items = []; let bad = 0;
+  for (const chunk of String(text).replace(/\r/g, '').split(/^(?=\s*(?:입금|출금)\s*[\d,]+\s*원)/m)) {
+    const head = chunk.match(/^\s*(입금|출금)\s*([\d,]+)\s*원/);
+    if (!head) continue;
+    const m = chunk.match(/(\S+?)님\s+(\d\d)\/(\d\d)\s+(\d\d:\d\d)\s+([\d*-]+)\s+([\s\S]*?)\s*잔액\s*([\d,]+)/);
+    if (!m) { bad++; continue; }
+    const [, owner, mm, dd, time, account, rest, balance] = m;
+    const words = rest.replace(/\s+/g, ' ').replace(/\s*[\d,]+$/, '').split(' ');
+    const kind = words.pop(), who = words.join(' ') || kind;
+    let year = +today.slice(0, 4);
+    if (`${mm}-${dd}` > today.slice(5)) year--;
+    const self = new RegExp('^' + [...owner].map(c => c === '*' ? '.' : c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('') + '$').test(who);
+    items.push({ out: head[1] === '출금', amount: +head[2].replace(/,/g, ''), date: `${year}-${mm}-${dd}`, time, tail: account.slice(-3), who, kind, self,
+      key: [year, mm, dd, time, account, head[1], head[2], balance].join('|') });
+  }
+  return { items, bad };
+}
+const api = { alerts, menu, bill, CATS, guess, cycle, summary, fixedIn, parse, split, mine };
 if (typeof module !== 'undefined') module.exports = api; else root.L = api;
 })(this);

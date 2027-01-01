@@ -8,7 +8,7 @@ const md = d => `${+d.slice(5, 7)}/${+d.slice(8)}`;
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const icon = c => (L.CATS.find(x => x[0] === c) || L.CATS[9])[1];
-const fresh = () => ({ tx: [], fixed: [], checked: {}, goal: { name: '휴대폰', target: 1000000, saved: 0 }, settings: { payday: 25, budget: 600000, override: {} } });
+const fresh = () => ({ tx: [], seen: [], rules: {}, fixed: [], checked: {}, goal: { name: '휴대폰', target: 1000000, saved: 0 }, settings: { payday: 25, budget: 600000, override: {} } });
 let S = fresh(), tab = 'home', shift = 0, draft = null;
 try { const d = JSON.parse(localStorage.getItem(KEY)); if (d) S = { ...S, ...d, settings: { ...S.settings, ...d.settings } }; }
 catch (e) { alert('저장된 내용을 읽지 못했어요. 백업 파일이 있으면 설정에서 복원하세요.'); }
@@ -39,6 +39,7 @@ const views = {
     let h = `<div class="pair" style="justify-content:space-between;align-items:center;margin:0 0 8px"><button class="mini" data-act="prev" aria-label="이전 달">‹</button><small>${md(s.start)} ~ ${md(s.end)}</small><button class="mini" data-act="next" aria-label="다음 달" ${shift >= 0 ? 'disabled style="opacity:.3"' : ''}>›</button></div>
     <small>${shift ? '그 달에 남은 생활비' : '다음 월급까지 남은 생활비'}</small><h1 class="${s.left < 0 ? 'over' : ''}">${won(s.left)}</h1><div class="meter"><i class="${s.left < 0 ? 'over' : ''}" style="width:${Math.min(100, pct)}%"></i></div>
     <small>${won(s.spent)} 씀 / ${won(s.budget)}${s.rest ? ` · ${s.rest}일 남음 · 하루 ${won(s.daily)}` : ''}</small>`;
+    h += '<label class="btn alt file">🔔 은행 알림 가져오기<input type="file" id="alerts" accept=".txt,text/plain"></label>';
     if (!s.list.length) return h + '<p class="empty">아직 적은 내역이 없어요.<br>아래에 “점심 9000”처럼 적거나 ＋를 누르세요.</p>';
     let day = '';
     for (const t of s.list) {
@@ -68,7 +69,7 @@ const views = {
   },
   set() {
     const s = S.settings, c = L.cycle(today(), s.payday);
-    return `<h2>설정</h2><label>월급날 (1~28일)<input id="s-pay" inputmode="numeric" value="${s.payday}"></label><label>한 달 생활비<input id="s-budget" inputmode="numeric" value="${s.budget}"></label><label>이번 달(${md(c.start)}~)만 다른 금액 (비우면 위 금액)<input id="s-over" inputmode="numeric" value="${s.override[c.start] ?? ''}"></label><button class="btn" data-act="setSave">저장</button>
+    return `<h2>설정</h2><label>월급날 (1~28일)<input id="s-pay" inputmode="numeric" value="${s.payday}"></label><label>한 달 생활비<input id="s-budget" inputmode="numeric" value="${s.budget}"></label><label>이번 달(${md(c.start)}~)만 다른 금액 (비우면 위 금액)<input id="s-over" inputmode="numeric" value="${s.override[c.start] ?? ''}"></label><label>생활비 통장 계좌번호 끝 3자리 (알림 가져오기용)<input id="s-acct" inputmode="numeric" maxlength="3" value="${esc(s.account || '')}"></label><button class="btn" data-act="setSave">저장</button>
     <label>내 설정 파일 (고정비·목표·예산)<input type="file" data-file="setup" accept=".json"></label>
     <label style="margin-top:24px">백업 — 내용은 이 휴대폰에만 있어요</label><button class="btn alt" data-act="backup">백업 파일 저장</button><label>백업에서 복원 (지금 내용을 바꿔요)<input type="file" data-file="restore" accept=".json"></label>
     <button class="btn red" data-act="wipe">모두 지우기</button>`;
@@ -161,9 +162,61 @@ function billTotal() {
 function keepBill() {
   B.people = $('#b-names').value; B.text = $('#b-text').value; B.memo = $('#b-memo')?.value.trim() || B.memo;
 }
+/* 은행 알림 파일 가져오기. 고른 대로만 반영하고, 한 번 처리한 알림은 다시 안 보인다 */
+let I = null;
+function plan(items) {
+  const used = new Set();
+  return items.map(a => {
+    const c = L.cycle(a.date, S.settings.payday), fixed = L.fixedIn(S.fixed, c, S.settings.payday);
+    const done = S.checked[c.start] || [], rule = S.rules[a.who];
+    let choice = 'cat:' + L.guess(a.who + ' ' + a.kind), note = '';
+    const same = fixed.find(f => f.amount === a.amount && !done.includes(f.id) && !used.has(f.id));
+    if (S.settings.account && a.tail !== S.settings.account) { choice = 'skip'; note = '생활비 통장이 아니에요'; }
+    else if (same) choice = 'fix:' + same.id;
+    else if (a.self) { choice = 'skip'; note = '내 계좌로 보낸 돈'; }
+    else if (rule && (!rule.startsWith('fix:') || fixed.some(f => 'fix:' + f.id === rule))) choice = rule;
+    else if (S.tx.some(t => t.date === a.date && t.amount === a.amount)) { choice = 'skip'; note = '같은 날 같은 금액이 이미 있어요'; }
+    if (choice.startsWith('fix:')) used.add(choice.slice(4));
+    return { ...a, choice, first: choice, note, fixed };
+  });
+}
+function drawImport() {
+  const opt = (v, label, cur) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${esc(label)}</option>`;
+  open(`<h2>알림 가져오기</h2><small>출금 ${I.rows.length}건 · 어디로 넣을지 확인하세요${I.income ? ` · 입금 ${I.income}건은 넣지 않아요` : ''}${I.bad ? ` · 못 읽은 알림 ${I.bad}건` : ''}</small>
+  ${I.rows.map((r, n) => `<div class="item"><div class="pair"><b class="g">${esc(r.who)}</b><b>${won(r.amount)}</b></div><small>${md(r.date)} ${r.time} · ${esc(r.kind)} · 계좌 끝 ${esc(r.tail)}${r.note ? ' · ' + r.note : ''}</small><select class="field pick" data-n="${n}" aria-label="넣을 곳">${opt('skip', '넣지 않기', r.choice)}<optgroup label="생활비">${L.CATS.map(c => opt('cat:' + c[0], c[0], r.choice)).join('')}</optgroup><optgroup label="고정비 확인 표시">${r.fixed.map(f => opt('fix:' + f.id, f.name, r.choice)).join('')}</optgroup></select></div>`).join('')}
+  <button class="btn" data-act="importSave">이대로 반영</button><button class="btn alt" data-act="close">닫기</button>`);
+  sheet.scrollTop = 0;
+}
+async function importFile(input) {
+  try {
+    const r = L.alerts(await input.files[0].text(), today()), seen = new Set(S.seen);
+    const news = r.items.filter(a => !seen.has(a.key) && seen.add(a.key));
+    const out = news.filter(a => a.out).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+    if (!out.length) return toast(r.items.length ? '새로 넣을 출금이 없어요' : '알림 내용을 찾지 못했어요');
+    I = { rows: plan(out), income: news.length - out.length, bad: r.bad };
+    drawImport();
+  } catch (e) { toast('파일을 읽지 못했어요'); }
+  finally { input.value = ''; }
+}
 const byId = id => S.tx.find(t => t.id === id);
 const acts = {
   close: () => sheet.close(),
+  importSave: () => {
+    let added = 0, fixed = 0;
+    for (const r of I.rows) {
+      const v = r.choice;
+      if (v !== r.first && !r.self) S.rules[r.who] = v; // 바꾼 선택은 다음에도 쓴다
+      if (v.startsWith('cat:')) { S.tx.push({ id: uid(), date: r.date, amount: r.amount, cat: v.slice(4), memo: r.who }); added++; }
+      if (v.startsWith('fix:')) {
+        const k = L.cycle(r.date, S.settings.payday).start, l = S.checked[k] || [];
+        if (!l.includes(v.slice(4))) S.checked[k] = [...l, v.slice(4)];
+        fixed++;
+      }
+      S.seen.push(r.key);
+    }
+    S.seen = S.seen.slice(-2000);
+    sheet.close(); shift = 0; toast(`생활비 ${added}건, 고정비 ${fixed}건 반영했어요`);
+  },
   bill: () => { B = { people: '', text: '', memo: '', names: ['나'], items: [] }; drawBill(); sheet.scrollTop = 0; },
   billRead: () => {
     keepBill();
@@ -228,6 +281,7 @@ const acts = {
   setSave: () => {
     S.settings.payday = Math.min(28, Math.max(1, num($('#s-pay').value) || 25));
     S.settings.budget = num($('#s-budget').value);
+    S.settings.account = $('#s-acct').value.replace(/\D/g, '');
     const k = L.cycle(today(), S.settings.payday).start, v = $('#s-over').value.trim();
     if (v) S.settings.override[k] = num(v); else delete S.settings.override[k];
     toast('저장했어요');
@@ -249,6 +303,8 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', async e => {
   const el = e.target;
+  if (el.classList.contains('pick')) { I.rows[+el.dataset.n].choice = el.value; return; }
+  if (el.id === 'alerts') return importFile(el);
   if (el.id === 'b-photo') return photo(el);
   if (el.id === 'e-people') { keep(); draft.split = even(+el.value); return drawEntry(); }
   if (!el.dataset.file) return;
