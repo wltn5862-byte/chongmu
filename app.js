@@ -8,7 +8,7 @@ const md = d => `${+d.slice(5, 7)}/${+d.slice(8)}`;
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const icon = c => (L.CATS.find(x => x[0] === c) || L.CATS[9])[1];
-const fresh = () => ({ tx: [], seen: [], rules: {}, fixed: [], checked: {}, goal: { name: '휴대폰', target: 1000000, saved: 0 }, settings: { payday: 25, budget: 600000, override: {} } });
+const fresh = () => ({ tx: [], usage: [], seen: [], rules: {}, fixed: [], checked: {}, goal: { name: '휴대폰', target: 1000000, saved: 0 }, settings: { payday: 25, budget: 600000, override: {} } });
 let S = fresh(), tab = 'home', shift = 0, draft = null;
 try { const d = JSON.parse(localStorage.getItem(KEY)); if (d) S = { ...S, ...d, settings: { ...S.settings, ...d.settings } }; }
 catch (e) { alert('저장된 내용을 읽지 못했어요. 백업 파일이 있으면 설정에서 복원하세요.'); }
@@ -39,7 +39,7 @@ const views = {
     let h = `<div class="pair" style="justify-content:space-between;align-items:center;margin:0 0 8px"><button class="mini" data-act="prev" aria-label="이전 달">‹</button><small>${md(s.start)} ~ ${md(s.end)}</small><button class="mini" data-act="next" aria-label="다음 달" ${shift >= 0 ? 'disabled style="opacity:.3"' : ''}>›</button></div>
     <small>${shift ? '그 달에 남은 생활비' : '다음 월급까지 남은 생활비'}</small><h1 class="${s.left < 0 ? 'over' : ''}">${won(s.left)}</h1><div class="meter"><i class="${s.left < 0 ? 'over' : ''}" style="width:${Math.min(100, pct)}%"></i></div>
     <small>${won(s.spent)} 씀 / ${won(s.budget)}${s.rest ? ` · ${s.rest}일 남음 · 하루 ${won(s.daily)}` : ''}</small>`;
-    h += '<label class="btn alt file">🔔 은행 알림 가져오기<input type="file" id="alerts" accept=".txt,text/plain"></label>';
+    h += '<label class="btn alt file">🔔 은행 알림 가져오기<input type="file" id="alerts" accept=".txt,text/plain"></label><button class="btn alt" data-act="usage">🧾 동백전·카카오페이 사용 내역</button>';
     if (!s.list.length) return h + '<p class="empty">아직 적은 내역이 없어요.<br>아래에 “점심 9000”처럼 적거나 ＋를 누르세요.</p>';
     let day = '';
     for (const t of s.list) {
@@ -189,18 +189,31 @@ function drawImport() {
 }
 async function importFile(input) {
   try {
-    const r = L.alerts(await input.files[0].text(), today()), seen = new Set(S.seen);
+    const text = await input.files[0].text(), r = L.alerts(text, today()), seen = new Set(S.seen);
     const news = r.items.filter(a => !seen.has(a.key) && seen.add(a.key));
+    const found = L.usage(text, today()), have = new Set(S.usage.map(u => u.key));
+    const used = found.filter(u => !have.has(u.key) && have.add(u.key)).map(u => ({ ...u, id: uid() }));
+    if (used.length) { S.usage = [...S.usage, ...used].slice(-3000); save(); render(); }
     const out = news.filter(a => a.out).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
-    if (!out.length) return toast(r.items.length ? '새로 넣을 출금이 없어요' : '알림 내용을 찾지 못했어요');
+    if (!out.length) return toast(used.length ? `사용 내역 ${used.length}건 넣었어요 (생활비에서는 안 빼요)${used.some(u => u.undated) ? ' · 날짜 없는 건은 오늘로 적었어요' : ''}` : r.items.length || found.length ? '새로 넣을 내용이 없어요' : '알림 내용을 찾지 못했어요');
     I = { rows: plan(out), income: news.length - out.length, bad: r.bad };
     drawImport();
   } catch (e) { toast('파일을 읽지 못했어요'); }
   finally { input.value = ''; }
 }
+function drawUsage() {
+  const c = L.cycle(viewDate(), S.settings.payday);
+  const list = S.usage.filter(u => u.date >= c.start && u.date <= c.end).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
+  const bal = [...S.usage].filter(u => u.app === '동백전').sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time))[0];
+  open(`<h2>동백전·카카오페이 사용</h2><small>${md(c.start)} ~ ${md(c.end)} · 생활비에서는 빼지 않고 어디에 썼는지만 보여줘요</small>` +
+    ['동백전', '카카오페이'].map(a => { const l = list.filter(u => u.app === a); return l.length ? `<div class="day"><span>${a} ${l.length}건${a === '동백전' && bal ? ` · 잔액 ${won(bal.balance)}` : ''}</span><span>${won(l.reduce((s, u) => s + u.amount, 0))}</span></div>` + l.map(u => `<div class="row"><span class="g"><b>${esc(u.who)}</b><small>${md(u.date)} ${u.time} ${u.kind}</small></span><b>${won(u.amount)}</b><button class="mini" data-act="usageDel" data-id="${u.id}" aria-label="삭제">✕</button></div>`).join('') : ''; }).join('') +
+    (list.length ? '' : '<p class="empty">아직 가져온 사용 내역이 없어요.</p>') + '<button class="btn alt" data-act="close">닫기</button>');
+}
 const byId = id => S.tx.find(t => t.id === id);
 const acts = {
   close: () => sheet.close(),
+  usage: () => { drawUsage(); sheet.scrollTop = 0; },
+  usageDel: b => { if (confirm('이 사용 내역을 지울까요?')) { S.usage = S.usage.filter(u => u.id !== b.dataset.id); drawUsage(); } },
   importSave: () => {
     let added = 0, fixed = 0;
     for (const r of I.rows) {
@@ -299,7 +312,7 @@ document.addEventListener('click', e => {
   if (b.dataset.tab) { tab = b.dataset.tab; render(); $('#view').scrollTop = 0; return; }
   const act = b.dataset.act; if (!act) return;
   acts[act](b); save();
-  if (!['key', 'cat', 'edit', 'fixedNew', 'fixedEdit', 'copy', 'bill', 'billRead', 'billWho', 'billQty'].includes(act)) render();
+  if (!['key', 'cat', 'edit', 'fixedNew', 'fixedEdit', 'copy', 'bill', 'billRead', 'billWho', 'billQty', 'usage', 'usageDel'].includes(act)) render();
 });
 document.addEventListener('change', async e => {
   const el = e.target;

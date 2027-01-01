@@ -98,6 +98,26 @@ function alerts(text, today) {
   }
   return { items, bad };
 }
-const api = { alerts, menu, bill, CATS, guess, cycle, summary, fixedIn, parse, split, mine };
+// 동백전·카카오페이 알림 → 어디에 썼는지. 생활비에서는 빼지 않는다(KB 출금에서 이미 빠짐)
+function usage(text, today) {
+  const t = String(text).replace(/\r/g, ''), out = [], num = s => +s.replace(/,/g, '');
+  for (const m of t.matchAll(/([^\n\]]+?)에서\s+([\d,]+)원\s*\(캐시백[^)]*\)\s*을\s*결제했습니다[\s\S]*?잔액은\s*([\d,]+)원[\s\S]*?(\d\d)\/(\d\d)\s+(\d\d:\d\d)/g)) {
+    const year = +today.slice(0, 4) - (`${m[4]}-${m[5]}` > today.slice(5) ? 1 : 0), date = `${year}-${m[4]}-${m[5]}`, who = m[1].trim(), amount = num(m[2]);
+    out.push({ app: '동백전', date, time: m[6], who, amount, balance: num(m[3]), kind: '결제', key: ['d', date, m[6], who, amount].join('|') });
+  }
+  // 카카오페이 알림에는 날짜가 없어 단축어가 앞에 적어 준 '현재 날짜'를 쓴다
+  let stamp = null;
+  for (const line of t.split('\n')) {
+    const d = line.match(/(20\d\d)\s*[년.\/-]\s*(\d{1,2})\s*[월.\/-]\s*(\d{1,2})/);
+    if (d) stamp = { date: `${d[1]}-${pad(d[2])}-${pad(d[3])}`, raw: line.trim() };
+    const m = line.match(/^(?:.*?\d:\d\d\s+)?(.+?)(?:에서|\s*계좌로)\s+([\d,]+)원을\s*(결제|송금)했어요/);
+    if (!m) continue;
+    const who = m[1].trim(), amount = num(m[2]);
+    out.push({ app: '카카오페이', date: stamp?.date || today, time: '', who, amount, kind: m[3], undated: !stamp, key: ['k', stamp?.raw || '', who, amount].join('|') });
+    stamp = null;
+  }
+  return out;
+}
+const api = { usage, alerts, menu, bill, CATS, guess, cycle, summary, fixedIn, parse, split, mine };
 if (typeof module !== 'undefined') module.exports = api; else root.L = api;
 })(this);
