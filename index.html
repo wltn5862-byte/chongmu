@@ -4,15 +4,15 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="가계부">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#f4f5f7"><meta name="color-scheme" content="light">
 <title>가계부</title>
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png"><link rel="stylesheet" href="style.css">
 </head><body>
 <div id="app">
   <main id="view"></main>
-  <div id="bar"><form id="quick"><input id="text" autocomplete="off" placeholder="점심 9000" aria-label="한 줄 입력" enterkeyhint="done"><button>적기</button></form><button id="plus" aria-label="키패드로 입력">＋</button></div>
-  <nav><button data-tab="home">내역</button><button data-tab="fixed">고정비</button><button data-tab="split">정산</button><button data-tab="goal">목표</button><button data-tab="set">설정</button></nav>
+  <div id="bar"><form id="quick"><input id="text" autocomplete="off" placeholder="점심 9000" aria-label="한 줄 입력" enterkeyhint="done"><button aria-label="적기">↑</button></form><button id="plus" aria-label="키패드로 입력">＋</button></div>
+  <nav><button data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4z"/></svg>홈</button><button data-tab="fixed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>고정비</button><button data-tab="split"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14l-3.5-3.5M20 16H6l3.5 3.5"/></svg>정산</button><button data-tab="goal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 100 18 9 9 0 000-18zm0 5a4 4 0 100 8 4 4 0 000-8z"/></svg>목표</button><button data-tab="set"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M16 4.5v5M8 14.5v5"/></svg>설정</button></nav>
 </div>
-<div id="toast" role="status"></div><dialog id="sheet"></dialog>
+<div id="toast" role="status" popover="manual"></div><dialog id="sheet"></dialog>
 <script src="logic.js"></script><script src="app.js"></script>
 </body></html>
