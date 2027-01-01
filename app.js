@@ -45,7 +45,7 @@ const views = {
     let h = `<header><b>내 가계부</b><button class="round" data-act="prev" aria-label="이전 달">‹</button><span>${md(s.start)} ~ ${md(s.end)}</span><button class="round" data-act="next" aria-label="다음 달" ${shift >= 0 ? 'disabled' : ''}>›</button></header>
     <section class="bank ${s.left < 0 ? 'neg' : ''}"><small>${shift ? '그 달에 남은 생활비' : '남은 생활비'}</small><h1>${money(s.left)}</h1>${bar(pct)}
     <div class="two"><span>${won(s.spent)} 씀 / ${won(s.budget)}</span><span>${s.rest ? `D-${s.rest}` : ''}</span></div>${s.rest ? `<div class="two"><span>하루에 ${won(s.daily)}</span></div>` : ''}
-    <div class="act"><button data-act="add">적기</button><button data-act="bell">가져오기</button></div></section><section class="sheet"><h3>최근 내역</h3>`;
+    <div class="act"><button data-act="add">적기</button><button data-act="bell">가져오기</button></div></section>${!shift && I?.rows.length ? `<button class="btn news" data-act="review">새 출금 ${I.rows.length}건 확인하기</button>` : ''}<section class="sheet"><h3>최근 내역</h3>`;
     if (!s.list.length) return h + '<p class="empty">아직 적은 내역이 없어요.<br>“적기”를 누르거나 아래에 “점심 9000”처럼 써보세요.</p></section>';
     if (cats.length > 1) h += `<div class="chips filter">${['', ...cats].map(c => `<button data-act="filter" data-v="${c}" class="${c === filt ? 'on' : ''}">${c || '전체'}</button>`).join('')}</div>`;
     const list = filt ? s.list.filter(t => t.cat === filt) : s.list;
@@ -77,7 +77,7 @@ const views = {
   },
   set() {
     const s = S.settings, c = L.cycle(today(), s.payday);
-    return `<h2>설정</h2><label>월급날 (1~28일)<input id="s-pay" inputmode="numeric" value="${s.payday}"></label><label>한 달 생활비<input id="s-budget" inputmode="numeric" value="${s.budget}"></label><label>이번 달(${md(c.start)}~)만 다른 금액 (비우면 위 금액)<input id="s-over" inputmode="numeric" value="${s.override[c.start] ?? ''}"></label><label>생활비 통장 계좌번호 끝 3자리 (알림 가져오기용)<input id="s-acct" inputmode="numeric" maxlength="3" value="${esc(s.account || '')}"></label><button class="btn" data-act="setSave">저장</button>
+    return `<h2>설정</h2><label>월급날 (1~28일)<input id="s-pay" inputmode="numeric" value="${s.payday}"></label><label>한 달 생활비<input id="s-budget" inputmode="numeric" value="${s.budget}"></label><label>이번 달(${md(c.start)}~)만 다른 금액 (비우면 위 금액)<input id="s-over" inputmode="numeric" value="${s.override[c.start] ?? ''}"></label><label>생활비 통장 계좌번호 끝 3자리 (알림 가져오기용)<input id="s-acct" inputmode="numeric" maxlength="3" value="${esc(s.account || '')}"></label><label>자동 가져오기 주소 (비우면 끔)<input id="s-feed" value="${esc(s.feed || '')}" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off"></label><label>열쇠<input id="s-key" type="password" value="${esc(s.feedKey || '')}" autocomplete="off"></label><button class="btn" data-act="setSave">저장</button>
     <label>내 설정 파일 (고정비·목표·예산)<input type="file" data-file="setup" accept=".json"></label>
     <label style="margin-top:24px">백업 — 내용은 이 휴대폰에만 있어요</label><button class="btn alt" data-act="backup">백업 파일 저장</button><label>백업에서 복원 (지금 내용을 바꿔요)<input type="file" data-file="restore" accept=".json"></label>
     <button class="btn red" data-act="wipe">모두 지우기</button>`;
@@ -196,27 +196,57 @@ function drawImport() {
   <button class="btn" data-act="importSave">이대로 반영</button><button class="btn alt" data-act="close">닫기</button>`);
   sheet.scrollTop = 0;
 }
+// 알림 글들을 읽어 사용 내역은 바로 넣고, KB 출금은 확인할 목록(I)으로 만든다
+function ingest(parts) {
+  const seen = new Set(S.seen), have = new Set(S.usage.map(u => u.key)), out = [], used = [];
+  let found = 0, income = 0, bad = 0;
+  for (const p of parts) {
+    const r = L.alerts(p.text, today()), u = L.usage(p.text, p.date);
+    found += r.items.length + u.length; bad += r.bad;
+    for (const a of r.items) if (!seen.has(a.key)) { seen.add(a.key); if (a.out) out.push(a); else income++; }
+    for (const x of u) if (!have.has(x.key)) { have.add(x.key); used.push({ ...x, id: uid() }); }
+  }
+  if (used.length) { S.usage = [...S.usage, ...used].slice(-3000); save(); }
+  out.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  I = out.length ? { rows: plan(out), income, bad } : null;
+  return { used, found };
+}
 async function importFile(input) {
   try {
     const text = await input.files[0].text(); sheet.close();
-    const r = L.alerts(text, today()), seen = new Set(S.seen);
-    const news = r.items.filter(a => !seen.has(a.key) && seen.add(a.key));
-    const found = L.usage(text, today()), have = new Set(S.usage.map(u => u.key));
-    const used = found.filter(u => !have.has(u.key) && have.add(u.key)).map(u => ({ ...u, id: uid() }));
-    if (used.length) { S.usage = [...S.usage, ...used].slice(-3000); save(); render(); }
-    const out = news.filter(a => a.out).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
-    if (!out.length) return toast(used.length ? `사용 내역 ${used.length}건 넣었어요 (생활비에서는 안 빼요)${used.some(u => u.undated) ? ' · 날짜 없는 건은 오늘로 적었어요' : ''}` : r.items.length || found.length ? '새로 넣을 내용이 없어요' : '알림 내용을 찾지 못했어요');
-    I = { rows: plan(out), income: news.length - out.length, bad: r.bad };
-    drawImport();
+    const { used, found } = ingest([{ text, date: today() }]);
+    render();
+    if (I) return drawImport();
+    if (used.length) return toast(`사용 내역 ${used.length}건 넣었어요 (생활비에서는 안 빼요)${used.some(u => u.undated) ? ' · 날짜 없는 건은 오늘로 적었어요' : ''}`);
+    if (found) return toast('이미 다 넣은 내용이에요');
+    // 못 읽으면 내용을 보여준다. 고치려면 실제 문구가 필요하다
+    open(`<h2>알림을 읽지 못했어요</h2><small>아래 화면을 캡처해 보내주세요. 이름과 계좌번호는 가려도 돼요.</small><textarea class="field" rows="12" readonly>${esc(text.slice(-1500) || '(파일이 비어 있어요)')}</textarea><button class="btn alt" data-act="close">닫기</button>`);
   } catch (e) { toast('파일을 읽지 못했어요'); }
   finally { input.value = ''; }
+}
+// 구글 시트에 쌓인 알림을 앱을 열 때 받아온다. 주소를 설정하지 않으면 아무것도 보내지 않는다
+let syncing = false;
+async function sync(loud) {
+  const { feed, feedKey } = S.settings;
+  if (!feed || syncing) { if (loud && !feed) toast('설정에서 자동 가져오기 주소를 넣어주세요'); return; }
+  syncing = true;
+  try {
+    const d = await (await fetch(`${feed}?key=${encodeURIComponent(feedKey || '')}`, { cache: 'no-store' })).json();
+    if (!d.ok) throw new Error();
+    const local = at => { const t = new Date(at); return new Date(t - t.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+    if (sheet.open) return;
+    const { used } = ingest(d.items.map(x => ({ text: x.text, date: local(x.at) })));
+    render();
+    if (loud) toast(I ? `새 출금 ${I.rows.length}건` : used.length ? `사용 내역 ${used.length}건 넣었어요` : '새 알림이 없어요');
+  } catch (e) { if (loud) toast('가져오지 못했어요. 주소와 열쇠, 인터넷을 확인해주세요'); }
+  finally { syncing = false; }
 }
 function drawUsage() {
   const c = L.cycle(viewDate(), S.settings.payday);
   const list = S.usage.filter(u => u.date >= c.start && u.date <= c.end).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
   const bal = [...S.usage].filter(u => u.app === '동백전').sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time))[0];
   open(`<h2>동백전·카카오페이 사용</h2><small>${md(c.start)} ~ ${md(c.end)} · 생활비에서는 빼지 않고 어디에 썼는지만 보여줘요</small>` +
-    ['동백전', '카카오페이'].map(a => { const l = list.filter(u => u.app === a); return l.length ? `<div class="day"><span>${a} ${l.length}건${a === '동백전' && bal ? ` · 잔액 ${won(bal.balance)}` : ''}</span><span>${won(l.reduce((s, u) => s + u.amount, 0))}</span></div>` + l.map(u => `<div class="row"><span class="g"><b>${esc(u.who)}</b><small>${md(u.date)} ${u.time} ${u.kind}</small></span><b>${won(u.amount)}</b><button class="mini" data-act="usageDel" data-id="${u.id}" aria-label="삭제">✕</button></div>`).join('') : ''; }).join('') +
+    ['동백전', '카카오페이'].map(a => { const l = list.filter(u => u.app === a); return l.length ? `<div class="day"><span>${a} ${l.length}건${a === '동백전' && bal?.balance != null ? ` · 잔액 ${won(bal.balance)}` : ''}</span><span>${won(l.reduce((s, u) => s + u.amount, 0))}</span></div>` + l.map(u => `<div class="row"><span class="g"><b>${esc(u.who)}</b><small>${md(u.date)} ${u.time} ${u.kind}</small></span><b>${won(u.amount)}</b><button class="mini" data-act="usageDel" data-id="${u.id}" aria-label="삭제">✕</button></div>`).join('') : ''; }).join('') +
     (list.length ? '' : '<p class="empty">아직 가져온 사용 내역이 없어요.</p>') + '<button class="btn alt" data-act="close">닫기</button>');
 }
 const byId = id => S.tx.find(t => t.id === id);
@@ -224,7 +254,9 @@ const acts = {
   close: () => sheet.close(),
   filter: b => { filt = b.dataset.v; },
   add: () => entry(),
-  bell: () => open('<h2>알림 가져오기</h2><small>단축어가 쌓아 둔 파일을 골라주세요</small><label class="btn file">은행·페이 알림 파일 고르기<input type="file" id="alerts" accept=".txt,text/plain"></label><button class="btn alt" data-act="usage">동백전·카카오페이 사용 내역</button><button class="btn alt" data-act="close">닫기</button>'),
+  review: () => drawImport(),
+  sync: () => { sheet.close(); sync(true); },
+  bell: () => open(`<h2>알림 가져오기</h2><small>자동 가져오기를 설정했거나, 단축어가 쌓아 둔 파일을 고르세요</small>${S.settings.feed ? '<button class="btn" data-act="sync">지금 새 알림 받기</button>' : ''}<label class="btn alt file">은행·페이 알림 파일 고르기<input type="file" id="alerts"></label><button class="btn alt" data-act="usage">동백전·카카오페이 사용 내역</button><button class="btn alt" data-act="close">닫기</button>`),
   usage: () => { drawUsage(); sheet.scrollTop = 0; },
   usageDel: b => { if (confirm('이 사용 내역을 지울까요?')) { S.usage = S.usage.filter(u => u.id !== b.dataset.id); drawUsage(); } },
   importSave: () => {
@@ -240,7 +272,7 @@ const acts = {
       }
       S.seen.push(r.key);
     }
-    S.seen = S.seen.slice(-2000);
+    S.seen = S.seen.slice(-2000); I = null;
     sheet.close(); shift = 0; toast(`생활비 ${added}건, 고정비 ${fixed}건 반영했어요`);
   },
   bill: () => { B = { people: '', text: '', memo: '', names: ['나'], items: [] }; drawBill(); sheet.scrollTop = 0; },
@@ -308,12 +340,15 @@ const acts = {
     S.settings.payday = Math.min(28, Math.max(1, num($('#s-pay').value) || 25));
     S.settings.budget = num($('#s-budget').value);
     S.settings.account = $('#s-acct').value.replace(/\D/g, '');
+    const feed = $('#s-feed').value.trim();
+    if (feed && !/^https:\/\/script\.google\.com\//.test(feed)) return toast('주소는 https://script.google.com/ 으로 시작해야 해요');
+    S.settings.feed = feed; S.settings.feedKey = $('#s-key').value.trim(); setTimeout(() => sync(true), 300);
     const k = L.cycle(today(), S.settings.payday).start, v = $('#s-over').value.trim();
     if (v) S.settings.override[k] = num(v); else delete S.settings.override[k];
     toast('저장했어요');
   },
   backup: async () => {
-    const file = new File([JSON.stringify({ type: 'gagyebu-backup', ...S })], `가계부백업_${today()}.json`, { type: 'application/json' });
+    const file = new File([JSON.stringify({ type: 'gagyebu-backup', ...S, settings: { ...S.settings, feed: undefined, feedKey: undefined } })], `가계부백업_${today()}.json`, { type: 'application/json' });
     if (navigator.canShare?.({ files: [file] }) && /iPhone|iPad/.test(navigator.userAgent)) { try { await navigator.share({ files: [file] }); } catch (e) {} return; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   },
@@ -325,7 +360,7 @@ document.addEventListener('click', e => {
   if (b.dataset.tab) { tab = b.dataset.tab; render(); $('#view').scrollTop = 0; return; }
   const act = b.dataset.act; if (!act) return;
   acts[act](b); save();
-  if (!['key', 'cat', 'edit', 'fixedNew', 'fixedEdit', 'copy', 'bill', 'billRead', 'billWho', 'billQty', 'usage', 'usageDel', 'bell', 'add'].includes(act)) render();
+  if (!['key', 'cat', 'edit', 'fixedNew', 'fixedEdit', 'copy', 'bill', 'billRead', 'billWho', 'billQty', 'usage', 'usageDel', 'bell', 'add', 'review', 'sync'].includes(act)) render();
 });
 document.addEventListener('change', async e => {
   const el = e.target;
@@ -344,7 +379,7 @@ document.addEventListener('change', async e => {
     } else {
       if (type !== 'gagyebu-backup' || !Array.isArray(rest.tx)) throw new Error();
       if (S.tx.length && !confirm('지금 내용을 백업으로 바꿀까요?')) return;
-      S = { ...fresh(), ...rest };
+      const { feed, feedKey } = S.settings; S = { ...fresh(), ...rest }; Object.assign(S.settings, { feed, feedKey });
     }
     save(); toast('불러왔어요'); tab = 'home'; render();
   } catch (err) { toast('맞는 파일이 아니에요'); }
@@ -359,8 +394,9 @@ $('#quick').addEventListener('submit', e => {
   S.tx.push(t); save(); $('#text').value = ''; $('#text').blur(); shift = 0; tab = 'home'; render();
   toast(`${r.cat} ${won(r.amount)} 적었어요 · 눌러서 수정`);
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); sync(); } });
 navigator.storage?.persist?.();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
 render();
+sync();
 })();

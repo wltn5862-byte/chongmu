@@ -101,10 +101,15 @@ function alerts(text, today) {
 // 동백전·카카오페이 알림 → 어디에 썼는지. 생활비에서는 빼지 않는다(KB 출금에서 이미 빠짐)
 function usage(text, today) {
   const t = String(text).replace(/\r/g, ''), out = [], num = s => +s.replace(/,/g, '');
-  for (const m of t.matchAll(/([^\n\]]+?)에서\s+([\d,]+)원\s*\(캐시백[^)]*\)\s*을\s*결제했습니다[\s\S]*?잔액은\s*([\d,]+)원[\s\S]*?(\d\d)\/(\d\d)\s+(\d\d:\d\d)/g)) {
-    const year = +today.slice(0, 4) - (`${m[4]}-${m[5]}` > today.slice(5) ? 1 : 0), date = `${year}-${m[4]}-${m[5]}`, who = m[1].trim(), amount = num(m[2]);
-    out.push({ app: '동백전', date, time: m[6], who, amount, balance: num(m[3]), kind: '결제', key: ['d', date, m[6], who, amount].join('|') });
-  }
+  // 푸시 문구가 조금 달라도 읽는다. 재원·잔액·날짜는 없어도 된다
+  const heads = [...t.matchAll(/([^\n\].]+?)에서\s*([\d,]+)\s*원\s*(?:\([^)]*\)\s*)?(?:을|를)?\s*(?:결제\s*(?:했습니다|하였습니다|되었습니다|완료))/g)];
+  heads.forEach((m, i) => {
+    const tail = t.slice(m.index + m[0].length, Math.min(heads[i + 1]?.index ?? t.length, m.index + m[0].length + 120));
+    const d = tail.match(/(\d\d)\/(\d\d)\s+(\d\d:\d\d)/), bal = tail.match(/잔액은?\s*([\d,]+)\s*원/);
+    const date = d ? `${+today.slice(0, 4) - (`${d[1]}-${d[2]}` > today.slice(5) ? 1 : 0)}-${d[1]}-${d[2]}` : today;
+    const who = m[1].trim(), amount = num(m[2]), time = d ? d[3] : '';
+    out.push({ app: '동백전', date, time, who, amount, balance: bal ? num(bal[1]) : null, kind: '결제', undated: !d, key: ['d', date, time, who, amount].join('|') });
+  });
   // 카카오페이 알림에는 날짜가 없어 단축어가 앞에 적어 준 '현재 날짜'를 쓴다
   let stamp = null;
   for (const line of t.split('\n')) {
